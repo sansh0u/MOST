@@ -1,8 +1,11 @@
 rule all:
     input:
-        f"{config['out_dir']}/{config['project']}_sorted.bed.gz",
-        f"{config['out_dir']}/{config['project']}_sorted.bed.gz.tbi"
-
+        f"{config['out_dir']}/{config['project']}.h5ad",
+        f"{config['out_dir']}/QC/fragment_size_distribution.png",
+        f"{config['out_dir']}/QC/tss_enrichment.png",
+        f"{config['out_dir']}/QC/preseq_library_complexity.png",
+        f"{config['out_dir']}/QC/preseq_library_complexity.tsv",
+        f"{config['out_dir']}/QC/estimated_frip.png"
 
 rule bbduk_linker1:
     input:

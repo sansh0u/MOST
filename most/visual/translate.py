@@ -633,12 +633,17 @@ def atac_qc_h5ad(
     # --------------------------------------------------------
     # Import fragments
     # --------------------------------------------------------
-    if genome_name == "mm10":
-        genome = snap.genome.mm10
-    else:
-        raise ValueError(
-            f"Unsupported genome: {genome_name}"
+    try:
+        genome = getattr(
+            snap.genome,
+            genome_name
         )
+    except AttributeError:
+        raise ValueError(
+            f"Genome '{genome_name}' is not available "
+            f"in SnapATAC2."
+        ) from None
+
     adata = import_fragments(
         fragment_file,
         genome,

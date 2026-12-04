@@ -1,6 +1,6 @@
 rule all:
     input:
-        f"{config['out_dir']}/zUMIs_output"
+        f"{config['out_dir']}/zUMIs_output/{config['project']}.h5ad"
 
 
 rule qc:
@@ -42,3 +42,20 @@ rule run_zumis:
         -c\
         -y {input.zcfg}
         """
+
+rule h5AD:
+    input:
+        dgecounts_file=f"{config['out_dir']}/zUMIs_output/expression/{config['project']}.dgecounts.rds",
+        gene_names_file=f"{config['out_dir']}/zUMIs_output/expression/{config['project']}.gene_names.txt",
+        barcode_file=f"{config['out_dir']}/zUMIs_output/{config['project']}_zumiskept_barcodes.txt"
+    output:
+        h5ad_file=f"{config['out_dir']}/zUMIs_output/{config['project']}.h5ad"
+    run:
+        from most.visual.zumis_to_h5ad import zumis_to_h5ad
+        zumis_to_h5ad(
+            dgecounts_file,
+            gene_names_file,
+            barcode_file,
+            h5ad_file,
+            flip_x_sum=None,
+        )

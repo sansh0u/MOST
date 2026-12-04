@@ -96,7 +96,7 @@ rule bbduk_linker2:
 
 rule dbit_qc:
     input:
-        r1=f"{config['out_dir']}/linker2_R1.fastq.gz"
+        r1=f"{config['out_dir']}/linker2_R2.fastq.gz"
     output:
         r1=temp(f"{config['out_dir']}/output_R2.fastq")
     params:

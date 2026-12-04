@@ -186,12 +186,14 @@ def plot_fragment_size(
 # ============================================================
 # 2. TSS enrichment
 # ============================================================
-def calculate_tsse(adata, genome):
+def calculate_tsse(adata,gtf_file):
     print("\nCalculating TSS enrichment...")
+
     snap.metrics.tsse(
         adata,
-        genome
+        gtf_file
     )
+
     return adata
 def plot_tsse_density(
     adata,
@@ -564,6 +566,7 @@ def atac_qc_h5ad(
     bin_size=5000,
     threads=8,
     genome_name="mm10",
+    gtf_file=None,
     max_fragment_size=700,
     max_sample_fragments=2000000,
     preseq_extrap_factor=5.0,
@@ -653,9 +656,10 @@ def atac_qc_h5ad(
     # QC 4: TSS enrichment
     # --------------------------------------------------------
     adata = calculate_tsse(
-        adata,
-        genome
+    adata,
+    gtf_file
     )
+
     plot_tsse_density(
         adata,
         outdir

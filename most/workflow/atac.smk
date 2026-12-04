@@ -169,7 +169,7 @@ rule bgzip_bed:
     input:
         bed=f"{config['out_dir']}/{config['project']}_sorted.bed"
     output:
-        gz=f"{config['out_dir']}/{config['project']}_sorted.bed.gz"
+        gz=temp(f"{config['out_dir']}/{config['project']}_sorted.bed.gz")
     threads:
         config["threads"]
     shell:
@@ -184,7 +184,7 @@ rule tabix_bed:
     input:
         gz=f"{config['out_dir']}/{config['project']}_sorted.bed.gz"
     output:
-        tbi=f"{config['out_dir']}/{config['project']}_sorted.bed.gz.tbi"
+        tbi=temp(f"{config['out_dir']}/{config['project']}_sorted.bed.gz.tbi")
     shell:
         """
         tabix \
@@ -195,6 +195,7 @@ rule tabix_bed:
 rule atac_qc_h5ad:
     input:
         fragments=f"{config['out_dir']}/{config['project']}_sorted.bed.gz",
+        tbi=f"{config['out_dir']}/{config['project']}_sorted.bed.gz.tbi",
         summary=f"{config['out_dir']}/summary.csv"
     output:
         h5ad=f"{config['out_dir']}/{config['project']}.h5ad",
@@ -206,13 +207,16 @@ rule atac_qc_h5ad:
     params:
         outdir=f"{config['out_dir']}/QC",
         bin_size=5000,
-        genome=config["reference"]["genome"]
+        genome=config["reference"]["genome"],
+        gtf_file=config["reference"]["gtf_file"]
     threads:
         config["threads"]
     run:
         import os
         os.makedirs(params.outdir, exist_ok=True)
+
         from most.visual.translate import atac_qc_h5ad
+
         atac_qc_h5ad(
             input.fragments,
             input.summary,
@@ -220,5 +224,6 @@ rule atac_qc_h5ad:
             params.outdir,
             params.bin_size,
             threads,
-            params.genome
+            params.genome,
+            params.gtf_file
         )

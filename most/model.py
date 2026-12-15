@@ -77,6 +77,8 @@ class Advanced(BaseModel):
     def normalize_keys(cls, data):
         if isinstance(data, dict):
             data = {str(k).lower(): v for k, v in data.items()}
+            if data.get("umi_len") is None or str(data["umi_len"]).strip() == "":
+                data.pop("umi_len", None)
         return data
 
     @field_validator("*", mode="before")

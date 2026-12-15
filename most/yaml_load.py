@@ -2,7 +2,7 @@ import yaml
 import subprocess
 from pathlib import Path
 from importlib.resources import files, as_file
-from most.preprocess.scan_bc import scan, scan_len
+from most.preprocess.scan_bc import scan, convert_range, parse_pair
 from most.model import Config
 
 
@@ -26,24 +26,6 @@ def load_yaml(cfg_path):
     if data is None:
         raise ValueError("Empty YAML file")
     return Config(**data)
-
-
-def convert_range(r):
-    r = r.strip("()")
-    start, end = map(int, r.split("-"))
-    if start < 1 or end < start:
-        raise ValueError(f"Invalid coordinate range: {r}")
-    return start - 1, end - start + 1
-
-
-def parse_pair(s):
-    s = s.strip("()")
-    r1, r2 = s.split(",")
-    bc2_start, bc_len1 = convert_range(r1)
-    bc1_start, bc_len2 = convert_range(r2)
-    if bc_len1 != bc_len2:
-        raise ValueError("BC1 and BC2 length are different")
-    return bc2_start, bc1_start, bc_len1
 
 
 def dump_yaml(data, path):
@@ -105,53 +87,11 @@ def config_cal(cfg):
     cfg.reference.fa_file = unzip(cfg.reference.fa_file, threads)
     cfg.reference.gtf_file = unzip(cfg.reference.gtf_file, threads)
 
-    umi = cfg.advanced.umi
-    bc = cfg.advanced.bc
-    umi_len_cfg = cfg.advanced.umi_len
-
-    if umi_len_cfg < 0:
-        raise ValueError("umi_len must be >= 0")
-
-    # umi_len=0 means no UMI; an explicit UMI coordinate conflicts with it.
-    if umi_len_cfg == 0 and umi:
-        raise ValueError(
-            "umi_len=0 disables UMI; do not specify advanced.umi."
-        )
-
-    if umi and not bc:
-        raise ValueError(
-            "advanced.umi was provided, but advanced.bc is missing."
-        )
-
-    if umi and bc:
-        umi_start, umi_len = convert_range(umi)
-        if umi_len_cfg == 0:
-            raise ValueError("UMI coordinates conflict with umi_len=0.")
-        if umi_len != umi_len_cfg:
-            raise ValueError(
-                f"UMI coordinate length ({umi_len}) does not match "
-                f"advanced.umi_len ({umi_len_cfg})."
-            )
-        bc2_start, bc1_start, bc_len = parse_pair(bc)
-        read_len = int(scan_len(cfg))
-
-    elif bc and umi_len_cfg == 0:
-        bc2_start, bc1_start, bc_len = parse_pair(bc)
-        read_len = int(scan_len(cfg))
-        umi_start, umi_len = 0, 0
-
-    else:
-        print("Auto detecting barcode and UMI positions...")
-        result = scan(cfg, method)
-        bc2_start = int(result["bc2"])
-        bc1_start = int(result["bc1"])
-        bc_len = int(result["bc_len"])
-        read_len = int(result["read_len"])
-        umi_start = int(result["umi_start"])
-        umi_len = int(result["umi_len"])
-
-    if umi_len == 0:
-        umi_start = 0
+    result = scan(cfg, method)
+    bc2_start, bc1_start = result["bc2"], result["bc1"]
+    bc_len, read_len = result["bc_len"], result["read_len"]
+    umi_start, umi_len = result["umi_start"], result["umi_len"]
+    cfg.advanced.umi_len = umi_len
 
     bc2_end = bc2_start + bc_len
     bc1_end = bc1_start + bc_len

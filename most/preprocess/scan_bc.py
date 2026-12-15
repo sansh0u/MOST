@@ -50,7 +50,7 @@ def load_barcodes(path):
 
 
 def scan_positions_hash(seqs, bc_set, bc_len):
-    L = len(seqs[0])
+    L = min(map(len, seqs))
     bc_hits = np.zeros(L)
     mask = (4 ** (bc_len - 1)) - 1
     for seq in seqs:
@@ -92,39 +92,43 @@ def global_entropy_profile(seqs):
     return entropy_list, "".join(consensus)
 
 
-def find_high_entropy_regions(entropy, threshold=1.7, min_len=6):
-    regions = []
-    in_region = False
-    start = 0
-    for i, e in enumerate(entropy):
-        if e >= threshold:
-            if not in_region:
-                start = i
-                in_region = True
-        elif in_region:
-            if i - start >= min_len:
-                regions.append((start, i))
-            in_region = False
-    if in_region and len(entropy) - start >= min_len:
-        regions.append((start, len(entropy)))
-    return regions
+def convert_range(r):
+    r = r.strip("()")
+    start, end = map(int, r.split("-"))
+    if start < 1 or end < start:
+        raise ValueError(f"Invalid coordinate range: {r}")
+    return start - 1, end - start + 1
 
 
-def filtered(regions, bc1_loc, bc2_loc, umi_len=None):
-    filtered_regions = []
-    for start, end in regions:
-        if umi_len is not None and end - start != umi_len:
-            print(f"Skip UMI candidate region: ({start}, {end}), "
-                  f"length={end-start}, expected={umi_len}")
+def parse_pair(s):
+    s = s.strip("()")
+    r1, r2 = s.split(",")
+    bc2_start, bc_len1 = convert_range(r1)
+    bc1_start, bc_len2 = convert_range(r2)
+    if bc_len1 != bc_len2:
+        raise ValueError("BC1 and BC2 length are different")
+    return bc2_start, bc1_start, bc_len1
+
+
+def find_umi_window(entropy, bc1_loc, bc2_loc, bc_len, linker1_len, umi_len):
+    stop = min(len(entropy), bc1_loc + bc_len + linker1_len + umi_len)
+    entropy = np.asarray(entropy, dtype=float)
+    candidates = []
+    for start in range(stop - umi_len + 1):
+        end = start + umi_len
+        if any(start < b + bc_len and end > b for b in (bc2_loc, bc1_loc)):
             continue
-        if end >= 117:
-            continue
-        overlap_bc1 = not (end <= bc1_loc or start >= bc1_loc + 8)
-        overlap_bc2 = not (end <= bc2_loc or start >= bc2_loc + 8)
-        if overlap_bc1 or overlap_bc2:
-            continue
-        filtered_regions.append((start, end))
-    return filtered_regions
+        rmse = float(np.sqrt(np.mean((2 - entropy[start:end]) ** 2)))
+        candidates.append((rmse, start))
+    if not candidates:
+        raise ValueError("No valid UMI window. Check BC and UMI length.")
+    candidates.sort()
+    for err, pos in candidates[:5]:
+        print(f"UMI {pos + 1}-{pos + umi_len}: RMSE={err:.5f}")
+    err, start = candidates[0]
+    if err == 2 or (len(candidates) > 1 and math.isclose(err, candidates[1][0])):
+        raise ValueError("Ambiguous UMI window. Set advanced.umi manually.")
+    return start, start + umi_len, 2 - err
 
 
 def hamming(s1, s2):
@@ -149,87 +153,51 @@ def scan_adapter_positions(seqs, query, max_mismatch, window):
 
 
 def scan(cfg, method):
-    MAX_READS = 100000
-    fastq = cfg.sequence_file.file2
-    barcode_file = cfg.reference.barcode_file
-    umi_len = cfg.advanced.umi_len
-    umi_len = 10 if umi_len is None else int(umi_len)
-    if umi_len < 0:
-        raise ValueError("umi_len must be >= 0")
-    print(f"Configured UMI length: {umi_len} bp")
+    adv = cfg.advanced
+    umi_len, umi_start = adv.umi_len, 0
+    if adv.umi:
+        umi_start, length = convert_range(adv.umi)
+        if "umi_len" in adv.model_fields_set and length != umi_len:
+            raise ValueError(f"UMI length {length} conflicts with umi_len={umi_len}")
+        umi_len = length
+    if not umi_len and method in ("RNA", "ZUMIS"):
+        raise ValueError(f"{method} requires umi_len > 0")
 
-    seqs = read_fastq_head(fastq, MAX_READS)
-    print(f"reads loaded: {len(seqs)}")
+    auto_umi = umi_len > 0 and not adv.umi
+    n = 100000 if not adv.bc or auto_umi else 1
+    seqs = read_fastq_head(cfg.sequence_file.file2, n)
     if not seqs:
-        raise ValueError("No reads found in FASTQ")
-    read_len = len(seqs[0])
+        raise ValueError("No reads found in R2")
+    read_len = min(map(len, seqs))
+    if umi_start + umi_len > read_len:
+        raise ValueError(f"UMI exceeds R2 length ({read_len})")
 
-    bc_set, bc_len = load_barcodes(barcode_file)
-    bc_hits = scan_positions_hash(seqs, bc_set, bc_len)
-    ratio = bc_hits / len(seqs)
-    if len(ratio) < 2:
-        raise ValueError("Read length is too short to detect two barcode positions")
-    idx = np.argsort(ratio)[-2:]
-    idx.sort()
-    bc2_loc, bc1_loc = idx
+    if adv.bc:
+        bc2, bc1, size = parse_pair(adv.bc)
+    else:
+        whitelist, size = load_barcodes(cfg.reference.barcode_file)
+        hits = scan_positions_hash(seqs, whitelist, size)
+        peaks = [int(i) for i in np.argsort(hits)[::-1] if hits[i] > 0]
+        if not peaks or not any(abs(i - peaks[0]) >= size for i in peaks):
+            raise ValueError("Cannot detect two separate barcodes. Set advanced.bc.")
+        second = next(i for i in peaks if abs(i - peaks[0]) >= size)
+        bc2, bc1 = sorted((peaks[0], second))
+    if bc2 + size > bc1 or bc1 + size > read_len:
+        raise ValueError("BC2 and BC1 must be ordered, non-overlapping and within R2")
+    print(f"BC({bc2+1}-{bc2+size},{bc1+1}-{bc1+size})")
 
-    print("\n=== Barcode ===")
-    print(f"bc2 starts at bp {bc2_loc + 1}")
-    print(f"bc1 starts at bp {bc1_loc + 1}")
-
-    # umi_len=0: retain barcode positions and skip UMI detection
-    if umi_len == 0:
-        print("\n=== UMI ===")
-        print("umi_len = 0; UMI detection skipped.")
-        return {
-            "bc2": int(bc2_loc),
-            "bc1": int(bc1_loc),
-            "bc_len": int(bc_len),
-            "read_len": int(read_len),
-            "umi_start": 0,
-            "umi_len": 0
-        }
-
-    entropy, _ = global_entropy_profile(seqs)
-    entropy = np.array(entropy)
-    print("\n=== UMI ===")
-    regions = find_high_entropy_regions(entropy, min_len=6)
-
-    for start, end in regions:
-        print(f"UMI candidate region: bp {start + 1}-{end} "
-              f"(length={end-start})")
-
-    print("\n=== Filtered UMI regions ===")
-    filtered_regions = filtered(regions, bc1_loc, bc2_loc, umi_len)
-    umi_start = 0
-    umi_end = 0
-
-    if method in ("ATAC", "DMT"):
-        if not filtered_regions:
-            print(f"No valid {umi_len} bp UMI region found.")
-        else:
-            for start, end in filtered_regions:
-                print(f"UMI may be located between bp {start + 1}-{end}")
-            umi_start, umi_end = filtered_regions[0]
-
-    elif method in ("RNA", "ZUMIS"):
-        if len(filtered_regions) != 1:
-            raise ValueError(
-                f"Expected exactly 1 UMI region, found "
-                f"{len(filtered_regions)}: {filtered_regions}"
-            )
-        start, end = filtered_regions[0]
-        print(f"UMI may be located between bp {start + 1}-{end}")
-        umi_start, umi_end = start, end
-
-    return {
-        "bc2": int(bc2_loc),
-        "bc1": int(bc1_loc),
-        "bc_len": int(bc_len),
-        "read_len": int(read_len),
-        "umi_start": int(umi_start),
-        "umi_len": int(umi_len)
-    }
+    if auto_umi:
+        entropy, _ = global_entropy_profile(seqs)
+        umi_start, _, score = find_umi_window(
+            entropy, bc1, bc2, size, len(adv.linker1), umi_len)
+        print(f"UMI score={score:.5f}")
+    if umi_len:
+        end = umi_start + umi_len
+        if any(umi_start < b + size and end > b for b in (bc2, bc1)):
+            raise ValueError("UMI overlaps BC2 or BC1. Check R2 coordinates.")
+        print(f"UMI({umi_start+1}-{end})")
+    return dict(bc2=bc2, bc1=bc1, bc_len=size, read_len=read_len,
+                umi_start=umi_start, umi_len=umi_len)
 
 
 def check_adapter(fastq, Adapter, mismatch):

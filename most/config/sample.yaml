@@ -27,7 +27,7 @@ advanced:
   linker1: #GTGGCCGATGTTTCGCATCGGCGTACGACT
   linker2: #ATCCACGTGCTTGAGAGGCCAGAGCATTCG
   
-  UMI: (23-32) 
+  UMI: (99-108) 
   #(23-32)
   UMI_len: 10
   #10

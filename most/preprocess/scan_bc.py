@@ -212,7 +212,7 @@ def scan(cfg, method):
                 print(f"UMI may be located between bp {start + 1}-{end}")
             umi_start, umi_end = filtered_regions[0]
 
-    elif method == "RNA":
+    elif method in ("RNA", "ZUMIS"):
         if len(filtered_regions) != 1:
             raise ValueError(
                 f"Expected exactly 1 UMI region, found "

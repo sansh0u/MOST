@@ -17,6 +17,27 @@ writeLines(colnames(counts), file.path(args[2], "barcodes.txt"))
 """
 
 
+def load_layout(barcode_file):
+    """One column requires a complete MOST-ordered square grid. Three columns supply XY."""
+    from math import isqrt
+    import numpy as np
+    import pandas as pd
+
+    layout = pd.read_csv(barcode_file, sep=r"\s+", header=None, dtype=str, keep_default_na=False)
+    if layout.shape[1] == 1:
+        n = isqrt(len(layout))
+        if n * n != len(layout):
+            raise ValueError("Incomplete or non-square grid. Provide barcode, X, Y columns.")
+        print(f"Assuming a complete {n}x{n} MOST grid in file order (X descending, Y ascending).")
+        layout[1] = np.repeat(np.arange(n, 0, -1), n)
+        layout[2] = np.tile(np.arange(1, n + 1), n)
+    elif layout.shape[1] != 3:
+        raise ValueError("Expected one or three columns without a header.")
+    layout.columns = ["barcode", "x_coord", "y_coord"]
+    layout = layout.astype({"x_coord": "int64", "y_coord": "int64"})
+    return layout.set_index("barcode", verify_integrity=True)
+
+
 def zumis_to_h5ad(
     dgecounts_file,
     gene_names_file,
@@ -34,6 +55,7 @@ def zumis_to_h5ad(
         if not Path(filename).is_file():
             raise FileNotFoundError(filename)
 
+    layout = load_layout(barcode_file)
     output = Path(h5ad_file)
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as tmp:
@@ -54,11 +76,7 @@ def zumis_to_h5ad(
         var["gene_name"] = names.where(names != "", var["gene_id"])
         var.index = pd.Index(var["gene_name"].tolist())
 
-        layout = pd.read_csv(barcode_file, sep="\t", header=None, usecols=[0, 1, 2],
-                             names=["barcode", "x_coord", "y_coord"],
-                             dtype={"barcode": str, "x_coord": "int64", "y_coord": "int64"},
-                             keep_default_na=False)
-        obs = layout.set_index("barcode", verify_integrity=True).loc[barcodes].copy()
+        obs = layout.loc[barcodes].copy()
         obs.insert(0, "barcode", obs.index.to_numpy())
         obs.index = pd.Index(obs.x_coord.astype(str) + "x" + obs.y_coord.astype(str))
         if not obs.index.is_unique:
@@ -72,3 +90,17 @@ def zumis_to_h5ad(
         staged = work / "output.h5ad"
         adata.write_h5ad(staged, compression="gzip")
         staged.replace(output)
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Convert existing zUMIs results without running upstream rules.")
+    parser.add_argument("directory", type=Path, help="Path to zUMIs_output")
+    parser.add_argument("project")
+    parser.add_argument("-b", "--barcode", required=True, help="Full square MOST whitelist or barcode X Y layout (no header)")
+    args = parser.parse_args()
+    prefix = args.directory / "expression" / args.project
+    dest = args.directory / f"{args.project}.h5ad"
+    if dest.exists():
+        parser.error(f"Output already exists: {dest}")
+    zumis_to_h5ad(f"{prefix}.dgecounts.rds", f"{prefix}.gene_names.txt", args.barcode, dest)
+    print(f"Saved {dest}")

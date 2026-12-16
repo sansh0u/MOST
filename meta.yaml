@@ -1,6 +1,6 @@
 package:
   name: most
-  version: 0.3.20a
+  version: 0.3.20b
 
 source:
   path: .

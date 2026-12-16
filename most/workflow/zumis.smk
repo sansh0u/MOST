@@ -35,7 +35,8 @@ rule run_zumis:
         r1=f"{config['out_dir']}/filtered_R1.fastq.gz",
         r2=f"{config['out_dir']}/filtered_R2.fastq.gz"
     output:
-        directory(f"{config['out_dir']}/zUMIs_output")
+        dgecounts=f"{config['out_dir']}/zUMIs_output/expression/{config['project']}.dgecounts.rds",
+        gene_names=f"{config['out_dir']}/zUMIs_output/expression/{config['project']}.gene_names.txt"
     shell:
         """
         bash {input.zumis} \
@@ -45,8 +46,8 @@ rule run_zumis:
 
 rule h5AD:
     input:
-        dgecounts_file=f"{config['out_dir']}/zUMIs_output/expression/{config['project']}.dgecounts.rds",
-        gene_names_file=f"{config['out_dir']}/zUMIs_output/expression/{config['project']}.gene_names.txt",
+        dgecounts=f"{config['out_dir']}/zUMIs_output/expression/{config['project']}.dgecounts.rds",
+        gene_names=f"{config['out_dir']}/zUMIs_output/expression/{config['project']}.gene_names.txt",
         barcode_file=config["reference"]["barcode_file"]
     output:
         h5ad_file=f"{config['out_dir']}/zUMIs_output/{config['project']}.h5ad"

@@ -1,5 +1,6 @@
 """Export zUMIs umicount/inex/all as a spatial AnnData count matrix."""
 from pathlib import Path
+import os
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -44,6 +45,7 @@ def zumis_to_h5ad(
     barcode_file,
     h5ad_file,
     flip_x_sum=None,
+    zumis_path=None,
 ):
     """Store every input spot. For the notebook orientation use flip_x_sum=51."""
     import anndata as ad
@@ -55,6 +57,17 @@ def zumis_to_h5ad(
         if not Path(filename).is_file():
             raise FileNotFoundError(filename)
 
+    rscript = "Rscript"
+    env = os.environ.copy()
+    if zumis_path:
+        bindir = Path(zumis_path).expanduser().resolve().parent / "zUMIs-env" / "bin"
+        rscript = bindir / "Rscript"
+        if not rscript.is_file():
+            raise FileNotFoundError(f"Missing {rscript}. Check tools.zumis and the unpacked zUMIs-env.")
+        if not os.access(rscript, os.X_OK):
+            raise PermissionError(f"Not executable: {rscript}")
+        env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "")
+    print(f"Using Rscript: {rscript}", flush=True)
     layout = load_layout(barcode_file)
     output = Path(h5ad_file)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -62,8 +75,8 @@ def zumis_to_h5ad(
         work = Path(tmp)
         script = work / "export.R"
         script.write_text(R_EXPORT)
-        subprocess.run(["Rscript", "--vanilla", str(script), str(dgecounts_file),
-                        str(work)], check=True)
+        subprocess.run([str(rscript), "--vanilla", str(script), str(dgecounts_file),
+                        str(work)], check=True, env=env)
         counts = csr_matrix(mmread(work / "counts.mtx").T)
         genes = (work / "genes.txt").read_text().splitlines()
         barcodes = (work / "barcodes.txt").read_text().splitlines()
@@ -97,10 +110,12 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path, help="Path to zUMIs_output")
     parser.add_argument("project")
     parser.add_argument("-b", "--barcode", required=True, help="Full square MOST whitelist or barcode X Y layout (no header)")
+    parser.add_argument("--zumis", help="Path to zUMIs.sh for its bundled Rscript (default: PATH)")
     args = parser.parse_args()
     prefix = args.directory / "expression" / args.project
     dest = args.directory / f"{args.project}.h5ad"
     if dest.exists():
         parser.error(f"Output already exists: {dest}")
-    zumis_to_h5ad(f"{prefix}.dgecounts.rds", f"{prefix}.gene_names.txt", args.barcode, dest)
+    zumis_to_h5ad(f"{prefix}.dgecounts.rds", f"{prefix}.gene_names.txt", args.barcode, dest,
+                   zumis_path=args.zumis)
     print(f"Saved {dest}")

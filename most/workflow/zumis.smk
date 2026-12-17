@@ -49,8 +49,11 @@ rule h5AD:
         dgecounts=f"{config['out_dir']}/zUMIs_output/expression/{config['project']}.dgecounts.rds",
         gene_names=f"{config['out_dir']}/zUMIs_output/expression/{config['project']}.gene_names.txt",
         barcode=config["reference"]["barcode_file"]
+        
     output:
         h5ad=f"{config['out_dir']}/zUMIs_output/{config['project']}.h5ad"
+    params:
+        zumis=config["tools"]["zumis"]
     run:
         from most.visual.zumis_to_h5ad import zumis_to_h5ad
         zumis_to_h5ad(
@@ -59,4 +62,5 @@ rule h5AD:
             input.barcode,
             output.h5ad,
             flip_x_sum=None,
+            zumis_path=params.zumis,
         )

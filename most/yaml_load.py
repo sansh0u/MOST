@@ -3,7 +3,7 @@ import subprocess
 from pathlib import Path
 from importlib.resources import files, as_file
 from most.preprocess.scan_bc import scan, convert_range, parse_pair
-from most.model import Config
+from most.model import Config, STAR_DEFAULTS
 
 
 def unzip(file_path, thread):
@@ -67,12 +67,12 @@ def build_zumis_yaml(
     zcfg["out_dir"] = str(out)
     zcfg["num_threads"] = int(cfg.threads)
     zcfg["barcodes"]["barcode_file"] = cfg.reference.barcode_file
-    zcfg["reference"]["additional_STAR_params"] = (
-        "--outFilterScoreMinOverLread 0.1 "
-        "--outFilterMatchNminOverLread 0.1 "
-        "--alignIntronMin 20 "
-        "--alignIntronMax 1000000"
+    params = {**STAR_DEFAULTS, **cfg.advanced.star_params}
+    zcfg["reference"]["additional_STAR_params"] = " ".join(
+        f"--{key} {value}" for key, value in params.items()
     )
+    if cfg.advanced.star_params:
+        print("zUMIs additional_STAR_params:", zcfg["reference"]["additional_STAR_params"], flush=True)
 
     dump_yaml(zcfg, zpath)
     return zpath

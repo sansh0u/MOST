@@ -59,6 +59,51 @@ class Reference(BaseModel):
         return v
 
 
+STAR_DEFAULTS = {
+    "outFilterScoreMinOverLread": "0.1",
+    "outFilterMatchNminOverLread": "0.1",
+    "alignIntronMin": "20",
+    "alignIntronMax": "1000000",
+}
+
+
+def parse_star_params(value):
+    """Normalize YAML keys or a pasted STAR argument string to option/value pairs."""
+    import re
+
+    if value is None or value == "":
+        return {}
+    if isinstance(value, str):
+        pairs = []
+        for word in value.split():
+            if word.startswith("--"):
+                pairs.append((word, []))
+            elif pairs:
+                pairs[-1][1].append(word)
+            else:
+                raise ValueError("STAR parameter strings must start with --name")
+    elif isinstance(value, dict):
+        pairs = value.items()
+    else:
+        raise ValueError("star_params expects a mapping or --name value string")
+
+    result = {}
+    for key, raw in pairs:
+        name = str(key).removeprefix("--")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name) or name in result:
+            raise ValueError(f"Invalid or repeated STAR parameter: {key}")
+        parts = raw if isinstance(raw, list) else [raw]
+        words = []
+        for part in parts:
+            if isinstance(part, bool) or not isinstance(part, (str, int, float)):
+                raise ValueError(f"Invalid value for --{name}. Quote yes/no strings.")
+            words.extend(str(part).split())
+        if not words or any(w.startswith("--") or not re.fullmatch(r"[A-Za-z0-9_.,+:/=@%-]+", w) for w in words):
+            raise ValueError(f"Missing or unsupported value for --{name}")
+        result[name] = " ".join(words)
+    return result
+
+
 class Advanced(BaseModel):
     model_config = {"extra": "forbid"}
     primer: str = DEFAULTS["primer"]
@@ -72,11 +117,22 @@ class Advanced(BaseModel):
     adapter: str = DEFAULTS["adapter"]
     adapter_mismatch: int = DEFAULTS["adapter_mismatch"]
 
+    star_params: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("star_params", mode="before")
+    @classmethod
+    def validate_star_params(cls, value):
+        return parse_star_params(value)
+
     @model_validator(mode="before")
     @classmethod
     def normalize_keys(cls, data):
         if isinstance(data, dict):
             data = {str(k).lower(): v for k, v in data.items()}
+            if "additional_star_params" in data:
+                if "star_params" in data:
+                    raise ValueError("Use only one of star_params and additional_STAR_params")
+                data["star_params"] = data.pop("additional_star_params")
             if data.get("umi_len") is None or str(data["umi_len"]).strip() == "":
                 data.pop("umi_len", None)
         return data

@@ -60,8 +60,8 @@ class Reference(BaseModel):
 
 
 STAR_DEFAULTS = {
-    "outFilterScoreMinOverLread": "0.1",
-    "outFilterMatchNminOverLread": "0.1",
+    "outFilterScoreMinOverLread": "0.3",
+    "outFilterMatchNminOverLread": "0.3",
     "alignIntronMin": "20",
     "alignIntronMax": "1000000",
 }

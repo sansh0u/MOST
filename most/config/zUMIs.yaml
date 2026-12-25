@@ -42,7 +42,7 @@ out_dir: #specify the full path to the output directory
 ###########################################
 
 #number of processors to use
-num_threads: 1
+num_threads: null
 mem_limit: null #Memory limit in Gigabytes, null meaning unlimited RAM usage.
 
 #barcode & UMI filtering options

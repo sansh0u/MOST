@@ -27,11 +27,9 @@ advanced:
   linker1: #GTGGCCGATGTTTCGCATCGGCGTACGACT
   linker2: #ATCCACGTGCTTGAGAGGCCAGAGCATTCG
   
-  UMI: (99-108) 
-  #(23-32)
-  UMI_len: 10
-  #10
-  BC: (33-40,71-78) 
+  UMI:  # Optional coordinates, e.g. (99-108) or (23-32)
+  UMI_len:  # ATAC defaults to 0, RNA/ZUMIS to 10. Coordinates imply length.
+  BC: 
   #(33-40,71-78)
   
   hdist: #3

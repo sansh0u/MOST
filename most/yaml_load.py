@@ -123,6 +123,15 @@ def config_cal(cfg):
     cfg.runtime.seq_start = seq_start
     cfg.runtime.umi_start = umi_start
 
+    if method == "ATAC":
+        genomic_read_len = read_len - seq_start
+
+        if genomic_read_len < 20:
+            print(f"Warning: estimated genomic read length is {genomic_read_len} bp. "
+                "Check UMI and linker settings.")
+
+        cfg.runtime.chromap_min_read_length = 20 if genomic_read_len < 30 else 30
+
     runtime_path = out_dir / "runtime.yaml"
     dump_yaml(cfg.model_dump(mode="json"), runtime_path)
 

@@ -160,6 +160,7 @@ class Runtime(BaseModel):
     restrictleft1: Optional[int] = None
     restrictleft2: Optional[int] = None
     seq_start: Optional[int] = None
+    chromap_min_read_length: Optional[int] = None
     umi_start: Optional[int] = None
 
 
@@ -204,6 +205,13 @@ class Config(BaseModel):
     @classmethod
     def check_threads(cls, v):
         return DEFAULTS["threads"] if v <= 0 else v
+
+    @model_validator(mode="after")
+    def set_atac_umi_default(self):
+        adv = self.advanced
+        if self.method == "ATAC" and "umi_len" not in adv.model_fields_set and not adv.umi:
+            adv.umi_len = 0
+        return self
 
     @model_validator(mode="after")
     def check_tools(self):

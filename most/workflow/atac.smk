@@ -127,12 +127,15 @@ rule chromap:
     output:
         bed=temp(f"{config['out_dir']}/{config['project']}.bed"),
         summary=f"{config['out_dir']}/summary.csv"
+    params:
+        min_read_length=config["runtime"]["chromap_min_read_length"]
     threads:
         config["threads"]
     shell:
         """
         chromap \
         --preset atac \
+        --min-read-length {params.min_read_length} \
         -x {input.index_file} \
         -r {input.fa_file} \
         -1 {input.r1} \
